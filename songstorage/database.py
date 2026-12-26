@@ -1,4 +1,4 @@
-"""SQLite database setup and connection management for SongStorage."""
+"""SQLite database setup and query operations for SongStorage."""
 
 import sqlite3
 from pathlib import Path
@@ -7,6 +7,8 @@ from songstorage.config import DEFAULT_DB_PATH
 from songstorage.logger import get_logger
 
 logger = get_logger(__name__)
+
+SongRecord = dict[str, str | int | None]
 
 CREATE_SONGS_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS songs (
@@ -19,6 +21,10 @@ CREATE TABLE IF NOT EXISTS songs (
     format TEXT NOT NULL
 );
 """
+
+
+class SongNotFoundError(Exception):
+    """Raised when a requested song ID does not exist in the database."""
 
 
 def get_connection(db_path: Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
@@ -40,9 +46,6 @@ def get_connection(db_path: Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
 
 def init_db(db_path: Path = DEFAULT_DB_PATH) -> Path:
     """Initialize the SQLite database and create the songs schema.
-
-    Creates parent directories if needed, creates the database file if it does
-    not exist, and ensures the ``songs`` table is present.
 
     Args:
         db_path: Path to the SQLite database file.
@@ -70,6 +73,121 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> Path:
         return db_path
     except sqlite3.Error as exc:
         logger.error("Failed to initialize database at %s: %s", db_path, exc)
+        raise
+    finally:
+        conn.close()
+
+
+def insert_song(
+    db_path: Path,
+    filename: str,
+    artist: str,
+    title: str,
+    release_date: str | None,
+    tags: str | None,
+    audio_format: str,
+) -> int:
+    """Insert a new song record into the database.
+
+    Args:
+        db_path: Path to the SQLite database file.
+        filename: Stored filename inside the storage folder.
+        artist: Artist name.
+        title: Song title.
+        release_date: Optional release date (YYYY-MM-DD).
+        tags: Optional comma-separated tags string.
+        audio_format: Audio format without leading dot (e.g., 'mp3').
+
+    Returns:
+        The auto-generated integer ID of the inserted song.
+
+    Raises:
+        sqlite3.Error: If the insert operation fails.
+    """
+    query = """
+        INSERT INTO songs (filename, artist, title, release_date, tags, format)
+        VALUES (?, ?, ?, ?, ?, ?)
+    """
+    conn = get_connection(db_path)
+    try:
+        with conn:
+            cursor = conn.execute(
+                query,
+                (filename, artist, title, release_date, tags, audio_format),
+            )
+            song_id = cursor.lastrowid
+        if song_id is None:
+            raise sqlite3.Error("Database did not return a song ID.")
+        logger.info("Inserted song ID %d ('%s' - '%s')", song_id, artist, title)
+        return int(song_id)
+    except sqlite3.Error as exc:
+        logger.error("Failed to insert song '%s': %s", filename, exc)
+        raise
+    finally:
+        conn.close()
+
+
+def get_song_by_id(db_path: Path, song_id: int) -> SongRecord | None:
+    """Fetch a single song record by its ID.
+
+    Args:
+        db_path: Path to the SQLite database file.
+        song_id: Numeric song identifier.
+
+    Returns:
+        A dictionary containing the song fields, or None if not found.
+    """
+    query = "SELECT * FROM songs WHERE id = ?"
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute(query, (song_id,)).fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+def get_all_songs(db_path: Path) -> list[SongRecord]:
+    """Fetch all song records ordered by ID.
+
+    Args:
+        db_path: Path to the SQLite database file.
+
+    Returns:
+        A list of song metadata dictionaries.
+    """
+    query = "SELECT * FROM songs ORDER BY id ASC"
+    conn = get_connection(db_path)
+    try:
+        rows = conn.execute(query).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def delete_song_by_id(db_path: Path, song_id: int) -> bool:
+    """Delete a song record from the database by its ID.
+
+    Args:
+        db_path: Path to the SQLite database file.
+        song_id: Numeric song identifier.
+
+    Returns:
+        True if a row was deleted, False if no matching row existed.
+
+    Raises:
+        sqlite3.Error: If the delete query fails.
+    """
+    query = "DELETE FROM songs WHERE id = ?"
+    conn = get_connection(db_path)
+    try:
+        with conn:
+            cursor = conn.execute(query, (song_id,))
+            deleted = cursor.rowcount > 0
+        if deleted:
+            logger.info("Deleted DB record for song ID %d", song_id)
+        return deleted
+    except sqlite3.Error as exc:
+        logger.error("Failed to delete song ID %d: %s", song_id, exc)
         raise
     finally:
         conn.close()

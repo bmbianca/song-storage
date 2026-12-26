@@ -10,8 +10,9 @@ from songstorage.config import (
     DEFAULT_LOG_PATH,
     DEFAULT_STORAGE_DIR,
 )
-from songstorage.database import init_db
+from songstorage.database import SongNotFoundError, get_all_songs, init_db
 from songstorage.logger import get_logger, setup_logger
+from songstorage.operations import add_song, delete_song
 from songstorage.storage import init_storage
 from songstorage.validators import (
     ValidationError,
@@ -73,14 +74,12 @@ def build_parser() -> SongStorageArgumentParser:
         help="Available commands",
     )
 
-    # init command
     init_parser = subparsers.add_parser(
         "init",
         help="Initialize the storage directory and SQLite database.",
     )
     init_parser.set_defaults(handler=_handle_init)
 
-    # add command (validation active in Phase 1; storage/DB write in Phase 2)
     add_parser = subparsers.add_parser(
         "add",
         help="Add an audio file and its metadata to storage.",
@@ -89,16 +88,8 @@ def build_parser() -> SongStorageArgumentParser:
         "file_path",
         help="Path to the audio file to import.",
     )
-    add_parser.add_argument(
-        "--artist",
-        required=True,
-        help="Artist name.",
-    )
-    add_parser.add_argument(
-        "--title",
-        required=True,
-        help="Song title.",
-    )
+    add_parser.add_argument("--artist", required=True, help="Artist name.")
+    add_parser.add_argument("--title", required=True, help="Song title.")
     add_parser.add_argument(
         "--release-date",
         default=None,
@@ -111,7 +102,6 @@ def build_parser() -> SongStorageArgumentParser:
     )
     add_parser.set_defaults(handler=_handle_add)
 
-    # delete command (validation active in Phase 1; removal in Phase 2)
     delete_parser = subparsers.add_parser(
         "delete",
         help="Delete a song from storage and the database by ID.",
@@ -122,6 +112,12 @@ def build_parser() -> SongStorageArgumentParser:
         help="Positive integer ID of the song to delete.",
     )
     delete_parser.set_defaults(handler=_handle_delete)
+
+    list_parser = subparsers.add_parser(
+        "list",
+        help="List all songs currently stored in the database.",
+    )
+    list_parser.set_defaults(handler=_handle_list)
 
     return parser
 
@@ -139,7 +135,7 @@ def _handle_init(args: argparse.Namespace) -> None:
 
 
 def _handle_add(args: argparse.Namespace) -> None:
-    """Validate arguments for the add command.
+    """Validate input, copy audio file into storage, and save DB metadata.
 
     Args:
         args: Parsed CLI namespace containing song file path and metadata.
@@ -149,39 +145,61 @@ def _handle_add(args: argparse.Namespace) -> None:
     title = validate_non_empty(args.title, "Title")
     release_date = validate_release_date(args.release_date)
     tags = validate_tags(args.tags)
-    audio_format = audio_path.suffix.lstrip(".").lower()
 
-    init_storage(args.storage_dir)
-    init_db(args.db_path)
-
-    logger.info(
-        "Validated 'add' command for '%s' (%s - %s, format=%s)",
-        audio_path.name,
-        artist,
-        title,
-        audio_format,
+    song = add_song(
+        storage_dir=args.storage_dir,
+        db_path=args.db_path,
+        source_path=audio_path,
+        artist=artist,
+        title=title,
+        release_date=release_date,
+        tags=tags,
     )
     print(
-        f"Valid input for '{audio_path.name}' "
-        f"[{artist} - {title}, format={audio_format}, "
-        f"release_date={release_date or 'N/A'}, tags={tags or 'N/A'}]."
+        f"Added song [ID={song['id']}]: {song['artist']} - {song['title']} "
+        f"(stored as '{song['filename']}', format={song['format']})"
     )
-    print("Note: File copy and DB insert will be enabled in Phase 2.")
 
 
 def _handle_delete(args: argparse.Namespace) -> None:
-    """Validate arguments for the delete command.
+    """Delete a song from both storage and the database by ID.
 
     Args:
         args: Parsed CLI namespace containing song_id.
     """
     song_id = validate_song_id(args.song_id)
-    init_storage(args.storage_dir)
-    init_db(args.db_path)
+    deleted_song = delete_song(
+        storage_dir=args.storage_dir,
+        db_path=args.db_path,
+        song_id=song_id,
+    )
+    print(
+        f"Deleted song [ID={deleted_song['id']}]: "
+        f"{deleted_song['artist']} - {deleted_song['title']} "
+        f"('{deleted_song['filename']}')"
+    )
 
-    logger.info("Validated 'delete' command for song ID %d", song_id)
-    print(f"Valid delete request for song ID {song_id}.")
-    print("Note: File and DB removal will be enabled in Phase 2.")
+
+def _handle_list(args: argparse.Namespace) -> None:
+    """Display all songs stored in the database.
+
+    Args:
+        args: Parsed CLI namespace containing db_path.
+    """
+    init_db(args.db_path)
+    songs = get_all_songs(args.db_path)
+
+    if not songs:
+        print("No songs found in storage.")
+        return
+
+    for song in songs:
+        print(
+            f"[{song['id']}] {song['artist']} - {song['title']} | "
+            f"file={song['filename']} | format={song['format']} | "
+            f"date={song['release_date'] or 'N/A'} | "
+            f"tags={song['tags'] or 'N/A'}"
+        )
 
 
 def run_cli(argv: list[str] | None = None) -> int:
@@ -202,7 +220,12 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     try:
         args.handler(args)
-    except (ValidationError, OSError, sqlite3.Error) as exc:
+    except (
+        ValidationError,
+        SongNotFoundError,
+        OSError,
+        sqlite3.Error,
+    ) as exc:
         logger.error("%s", exc)
         return 1
 
