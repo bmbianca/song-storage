@@ -12,7 +12,7 @@ from songstorage.config import (
 )
 from songstorage.database import SongNotFoundError, get_all_songs, init_db
 from songstorage.logger import get_logger, setup_logger
-from songstorage.operations import add_song, delete_song
+from songstorage.operations import add_song, delete_song, edit_song
 from songstorage.storage import init_storage
 from songstorage.validators import (
     ValidationError,
@@ -113,6 +113,52 @@ def build_parser() -> SongStorageArgumentParser:
     )
     delete_parser.set_defaults(handler=_handle_delete)
 
+    edit_parser = subparsers.add_parser(
+        "edit",
+        help="Update selected metadata fields for an existing song by ID.",
+    )
+    edit_parser.add_argument(
+        "song_id",
+        type=int,
+        help="Positive integer ID of the song to edit.",
+    )
+    edit_parser.add_argument(
+        "--artist",
+        default=None,
+        help="New artist name.",
+    )
+    edit_parser.add_argument(
+        "--title",
+        default=None,
+        help="New song title.",
+    )
+
+    date_group = edit_parser.add_mutually_exclusive_group()
+    date_group.add_argument(
+        "--release-date",
+        default=None,
+        help="New release date in YYYY-MM-DD format.",
+    )
+    date_group.add_argument(
+        "--clear-release-date",
+        action="store_true",
+        help="Clear the existing release date.",
+    )
+
+    tags_group = edit_parser.add_mutually_exclusive_group()
+    tags_group.add_argument(
+        "--tags",
+        default=None,
+        help="New comma-separated list of tags (e.g., rock,indie).",
+    )
+    tags_group.add_argument(
+        "--clear-tags",
+        action="store_true",
+        help="Clear all existing tags.",
+    )
+
+    edit_parser.set_defaults(handler=_handle_edit)
+
     list_parser = subparsers.add_parser(
         "list",
         help="List all songs currently stored in the database.",
@@ -179,6 +225,49 @@ def _handle_delete(args: argparse.Namespace) -> None:
         f"('{deleted_song['filename']}')"
     )
 
+def _handle_edit(args: argparse.Namespace) -> None:
+    """Validate selective edit options and update song metadata by ID.
+
+    Args:
+        args: Parsed CLI namespace containing song_id and optional fields.
+    """
+    song_id = validate_song_id(args.song_id)
+    updates: dict[str, str | None] = {}
+
+    if args.artist is not None:
+        updates["artist"] = validate_non_empty(args.artist, "Artist")
+
+    if args.title is not None:
+        updates["title"] = validate_non_empty(args.title, "Title")
+
+    if args.clear_release_date:
+        updates["release_date"] = None
+    elif args.release_date is not None:
+        updates["release_date"] = validate_release_date(args.release_date)
+
+    if args.clear_tags:
+        updates["tags"] = None
+    elif args.tags is not None:
+        updates["tags"] = validate_tags(args.tags)
+
+    if not updates:
+        raise ValidationError(
+            "No fields provided to update. Use --artist, --title, "
+            "--release-date/--clear-release-date, or --tags/--clear-tags."
+        )
+
+    updated = edit_song(
+        db_path=args.db_path,
+        song_id=song_id,
+        updates=updates,
+    )
+    changed = ", ".join(updates.keys())
+    print(
+        f"Updated song [ID={updated['id']}] (fields: {changed}): "
+        f"{updated['artist']} - {updated['title']} | "
+        f"date={updated['release_date'] or 'N/A'} | "
+        f"tags={updated['tags'] or 'N/A'}"
+    )
 
 def _handle_list(args: argparse.Namespace) -> None:
     """Display all songs stored in the database.

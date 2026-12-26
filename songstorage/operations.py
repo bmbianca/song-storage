@@ -9,10 +9,11 @@ from songstorage.database import (
     get_song_by_id,
     init_db,
     insert_song,
+    update_song_metadata,
 )
 from songstorage.logger import get_logger
 from songstorage.storage import copy_audio_file, delete_audio_file, init_storage
-
+from songstorage.validators import ValidationError
 logger = get_logger(__name__)
 
 
@@ -112,3 +113,46 @@ def delete_song(
         song["title"],
     )
     return song
+
+def edit_song(
+    db_path: Path,
+    song_id: int,
+    updates: dict[str, str | None],
+) -> SongRecord:
+    """Selectively update metadata fields for an existing song by ID.
+
+    Args:
+        db_path: Path to the SQLite database file.
+        song_id: Validated positive integer ID of the song to update.
+        updates: Non-empty dictionary of validated fields to modify.
+
+    Returns:
+        The updated song metadata dictionary from the database.
+
+    Raises:
+        ValidationError: If no fields were provided to update.
+        SongNotFoundError: If no song with ``song_id`` exists in the database.
+    """
+    if not updates:
+        raise ValidationError("At least one metadata field must be specified.")
+
+    init_db(db_path)
+
+    existing = get_song_by_id(db_path, song_id)
+    if existing is None:
+        raise SongNotFoundError(f"No song found with ID {song_id}.")
+
+    update_song_metadata(db_path, song_id, updates)
+
+    updated_song = get_song_by_id(db_path, song_id)
+    if updated_song is None:
+        raise SongNotFoundError(f"No song found with ID {song_id}.")
+
+    logger.info(
+        "Edited song ID %d ('%s' - '%s'); updated fields: %s",
+        song_id,
+        updated_song["artist"],
+        updated_song["title"],
+        ", ".join(updates.keys()),
+    )
+    return updated_song

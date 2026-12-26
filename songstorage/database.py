@@ -9,6 +9,7 @@ from songstorage.logger import get_logger
 logger = get_logger(__name__)
 
 SongRecord = dict[str, str | int | None]
+EDITABLE_FIELDS = frozenset({"artist", "title", "release_date", "tags"})
 
 CREATE_SONGS_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS songs (
@@ -188,6 +189,58 @@ def delete_song_by_id(db_path: Path, song_id: int) -> bool:
         return deleted
     except sqlite3.Error as exc:
         logger.error("Failed to delete song ID %d: %s", song_id, exc)
+        raise
+    finally:
+        conn.close()
+
+def update_song_metadata(
+    db_path: Path,
+    song_id: int,
+    updates: dict[str, str | None],
+) -> bool:
+    """Update only the specified metadata columns for a song.
+
+    Args:
+        db_path: Path to the SQLite database file.
+        song_id: Numeric song identifier.
+        updates: Mapping of column names to their new values. Only keys in
+            ``EDITABLE_FIELDS`` are permitted.
+
+    Returns:
+        True if a matching song row was updated, False otherwise.
+
+    Raises:
+        ValueError: If ``updates`` contains any non-editable column name.
+        sqlite3.Error: If the update query fails.
+    """
+    invalid_fields = set(updates) - EDITABLE_FIELDS
+    if invalid_fields:
+        raise ValueError(
+            f"Non-editable metadata fields: {', '.join(sorted(invalid_fields))}"
+        )
+
+    if not updates:
+        return False
+
+    set_clause = ", ".join(f"{field} = ?" for field in updates)
+    query = f"UPDATE songs SET {set_clause} WHERE id = ?"
+    params = [*updates.values(), song_id]
+
+    conn = get_connection(db_path)
+    try:
+        with conn:
+            cursor = conn.execute(query, params)
+            updated = cursor.rowcount > 0
+        if updated:
+            changed_fields = ", ".join(updates.keys())
+            logger.info(
+                "Updated metadata for song ID %d (fields: %s)",
+                song_id,
+                changed_fields,
+            )
+        return updated
+    except sqlite3.Error as exc:
+        logger.error("Failed to update song ID %d: %s", song_id, exc)
         raise
     finally:
         conn.close()
