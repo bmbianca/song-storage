@@ -16,6 +16,11 @@ from songstorage.database import (
     get_all_songs,
     init_db,
 )
+from songstorage.savelist import (
+    create_savelist,
+    extract_savelist,
+    read_savelist_index,
+)
 from songstorage.search import search_songs
 from songstorage.logger import get_logger, setup_logger
 from songstorage.operations import add_song, delete_song, edit_song
@@ -152,6 +157,52 @@ def build_parser() -> SongStorageArgumentParser:
         ),
     )
     search_parser.set_defaults(handler=_handle_search)
+
+    savelist_parser = subparsers.add_parser(
+        "savelist",
+        help="Create a savelist archive containing songs matching search rules.",
+    )
+    savelist_parser.add_argument(
+        "output",
+        help=(
+            "Archive name (saved in savelists/) or full output path "
+            "(e.g., pop_mix or exports/pop_mix.savelist)."
+        ),
+    )
+    savelist_parser.add_argument(
+        "criteria",
+        nargs="+",
+        help="Search criteria rules combined with AND.",
+    )
+    savelist_parser.set_defaults(handler=_handle_savelist)
+
+    savelist_info_parser = subparsers.add_parser(
+        "savelist-info",
+        help="Inspect the metadata index inside a savelist archive.",
+    )
+    savelist_info_parser.add_argument(
+        "archive_path",
+        type=Path,
+        help="Path to the .savelist archive file.",
+    )
+    savelist_info_parser.set_defaults(handler=_handle_savelist_info)
+
+    savelist_extract_parser = subparsers.add_parser(
+        "savelist-extract",
+        help="Extract all songs and index.json from a savelist archive.",
+    )
+    savelist_extract_parser.add_argument(
+        "archive_path",
+        type=Path,
+        help="Path to the .savelist archive file.",
+    )
+    savelist_extract_parser.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Destination directory for extracted files.",
+    )
+    savelist_extract_parser.set_defaults(handler=_handle_savelist_extract)
 
     date_group = edit_parser.add_mutually_exclusive_group()
     date_group.add_argument(
@@ -341,6 +392,66 @@ def _handle_search(args: argparse.Namespace) -> None:
     print(f"Found {len(matches)} matching song(s):")
     for song in matches:
         print(_format_song(song))
+
+def _handle_savelist(args: argparse.Namespace) -> None:
+    """Create a savelist archive from songs matching the given criteria.
+
+    Args:
+        args: Parsed CLI namespace containing output path and criteria.
+    """
+    archive_path, index = create_savelist(
+        storage_dir=args.storage_dir,
+        db_path=args.db_path,
+        raw_criteria=args.criteria,
+        output_target=args.output,
+    )
+    print(
+        f"Created savelist '{archive_path.resolve()}' "
+        f"with {index['song_count']} song(s) "
+        f"({index['total_audio_bytes']} audio bytes)."
+    )
+    for song in index["songs"]:
+        print(
+            f"  - [{song['id']}] {song['artist']} - {song['title']} "
+            f"({song['filename']}, {song['size']} bytes)"
+        )
+
+
+def _handle_savelist_info(args: argparse.Namespace) -> None:
+    """Display the metadata index stored inside a savelist archive.
+
+    Args:
+        args: Parsed CLI namespace containing archive_path.
+    """
+    index = read_savelist_index(args.archive_path)
+    print(f"Archive version: {index.get('version', 'unknown')}")
+    print(f"Created at:      {index.get('created_at', 'N/A')}")
+    print(f"Criteria:        {' '.join(index.get('criteria', []))}")
+    print(
+        f"Songs ({index.get('song_count', len(index['songs']))}, "
+        f"{index.get('total_audio_bytes', 0)} audio bytes):"
+    )
+    for song in index["songs"]:
+        print(
+            f"  - {_format_song(song)} | "
+            f"offset={song['offset']} | size={song['size']} bytes"
+        )
+
+
+def _handle_savelist_extract(args: argparse.Namespace) -> None:
+    """Extract songs and metadata index from a savelist archive.
+
+    Args:
+        args: Parsed CLI namespace containing archive_path and output_dir.
+    """
+    index_path, extracted = extract_savelist(
+        archive_path=args.archive_path,
+        output_dir=args.output_dir,
+    )
+    print(
+        f"Extracted {len(extracted)} song(s) and '{index_path.name}' "
+        f"to '{args.output_dir.resolve()}'."
+    )
 
 def run_cli(argv: list[str] | None = None) -> int:
     """Parse arguments, configure logging, and execute the selected command.
