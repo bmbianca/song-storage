@@ -10,7 +10,13 @@ from songstorage.config import (
     DEFAULT_LOG_PATH,
     DEFAULT_STORAGE_DIR,
 )
-from songstorage.database import SongNotFoundError, get_all_songs, init_db
+from songstorage.database import (
+    SongNotFoundError,
+    SongRecord,
+    get_all_songs,
+    init_db,
+)
+from songstorage.search import search_songs
 from songstorage.logger import get_logger, setup_logger
 from songstorage.operations import add_song, delete_song, edit_song
 from songstorage.storage import init_storage
@@ -132,6 +138,20 @@ def build_parser() -> SongStorageArgumentParser:
         default=None,
         help="New song title.",
     )
+
+    search_parser = subparsers.add_parser(
+        "search",
+        help="Search songs using one or more filter rules combined with AND.",
+    )
+    search_parser.add_argument(
+        "criteria",
+        nargs="+",
+        help=(
+            "Filter rules such as 'artist=Queen', 'format=mp3', "
+            "'tags contain rock', or 'artist=Queen AND format=mp3'."
+        ),
+    )
+    search_parser.set_defaults(handler=_handle_search)
 
     date_group = edit_parser.add_mutually_exclusive_group()
     date_group.add_argument(
@@ -269,6 +289,23 @@ def _handle_edit(args: argparse.Namespace) -> None:
         f"tags={updated['tags'] or 'N/A'}"
     )
 
+def _format_song(song: SongRecord) -> str:
+    """Format a song record into a single human-readable CLI line.
+
+    Args:
+        song: Song metadata dictionary.
+
+    Returns:
+        Formatted string summarizing the song's metadata.
+    """
+    return (
+        f"[{song['id']}] {song['artist']} - {song['title']} | "
+        f"file={song['filename']} | format={song['format']} | "
+        f"date={song['release_date'] or 'N/A'} | "
+        f"tags={song['tags'] or 'N/A'}"
+    )
+
+
 def _handle_list(args: argparse.Namespace) -> None:
     """Display all songs stored in the database.
 
@@ -283,13 +320,27 @@ def _handle_list(args: argparse.Namespace) -> None:
         return
 
     for song in songs:
-        print(
-            f"[{song['id']}] {song['artist']} - {song['title']} | "
-            f"file={song['filename']} | format={song['format']} | "
-            f"date={song['release_date'] or 'N/A'} | "
-            f"tags={song['tags'] or 'N/A'}"
-        )
+        print(_format_song(song))
 
+
+def _handle_search(args: argparse.Namespace) -> None:
+    """Search songs matching all specified criteria and display results.
+
+    Args:
+        args: Parsed CLI namespace containing db_path and criteria list.
+    """
+    matches = search_songs(
+        db_path=args.db_path,
+        raw_criteria=args.criteria,
+    )
+
+    if not matches:
+        print("No songs matched the given search criteria.")
+        return
+
+    print(f"Found {len(matches)} matching song(s):")
+    for song in matches:
+        print(_format_song(song))
 
 def run_cli(argv: list[str] | None = None) -> int:
     """Parse arguments, configure logging, and execute the selected command.
