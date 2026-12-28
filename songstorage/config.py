@@ -1,3 +1,5 @@
+"""Configuration constants and default paths for SongStorage."""
+
 from pathlib import Path
 
 DEFAULT_STORAGE_DIR = Path("storage")

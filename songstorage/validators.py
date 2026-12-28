@@ -1,9 +1,12 @@
 """Input validation utilities for the SongStorage CLI application."""
 
+import re
 from datetime import datetime
 from pathlib import Path
 
 from songstorage.config import SUPPORTED_AUDIO_FORMATS
+
+_DATE_FORMAT_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class ValidationError(Exception):
@@ -20,8 +23,8 @@ def validate_audio_file(file_path: str | Path) -> Path:
         The resolved Path to the validated audio file.
 
     Raises:
-        ValidationError: If the file does not exist, is not a regular file,
-            or has an unsupported audio extension.
+        ValidationError: If the file does not exist, is not a regular
+            file, or has an unsupported audio extension.
     """
     path = Path(file_path)
 
@@ -53,7 +56,8 @@ def validate_non_empty(value: str, field_name: str) -> str:
         The stripped non-empty string.
 
     Raises:
-        ValidationError: If the string is empty or contains only whitespace.
+        ValidationError: If the string is empty or contains only
+            whitespace.
     """
     cleaned = value.strip()
     if not cleaned:
@@ -62,22 +66,27 @@ def validate_non_empty(value: str, field_name: str) -> str:
 
 
 def validate_release_date(date_str: str | None) -> str | None:
-    """Validate an optional release date in YYYY-MM-DD format.
+    """Validate an optional release date in strict YYYY-MM-DD format.
 
     Args:
         date_str: Date string to validate, or None if omitted.
 
     Returns:
-        The normalized YYYY-MM-DD string, or None if not provided.
+        The validated YYYY-MM-DD string, or None if not provided.
 
     Raises:
         ValidationError: If the string is not a valid calendar date in
-            YYYY-MM-DD format.
+            strict YYYY-MM-DD format.
     """
     if date_str is None:
         return None
 
     cleaned = date_str.strip()
+    if not _DATE_FORMAT_PATTERN.match(cleaned):
+        raise ValidationError(
+            f"Invalid release date '{date_str}'. Expected format: YYYY-MM-DD."
+        )
+
     try:
         datetime.strptime(cleaned, "%Y-%m-%d")
     except ValueError as exc:
@@ -91,8 +100,8 @@ def validate_release_date(date_str: str | None) -> str | None:
 def validate_tags(tags_str: str | None) -> str | None:
     """Validate and normalize a comma-separated list of tags.
 
-    Strips surrounding whitespace, converts tags to lowercase, and removes
-    duplicates while preserving order.
+    Strips surrounding whitespace, converts tags to lowercase, and
+    removes duplicates while preserving order.
 
     Args:
         tags_str: Comma-separated tag string, or None if omitted.

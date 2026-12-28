@@ -31,8 +31,8 @@ class SongNotFoundError(Exception):
 def get_connection(db_path: Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
     """Create and return a configured SQLite database connection.
 
-    Configures ``sqlite3.Row`` as the row factory so query results can be
-    accessed by column name.
+    Configures ``sqlite3.Row`` as the row factory so query results can
+    be accessed by column name.
 
     Args:
         db_path: Path to the SQLite database file.
@@ -55,7 +55,8 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> Path:
         The Path to the initialized database file.
 
     Raises:
-        IsADirectoryError: If the target database path is an existing directory.
+        IsADirectoryError: If the target database path is an existing
+            directory.
         sqlite3.Error: If the schema creation fails.
     """
     if db_path.exists() and db_path.is_dir():
@@ -119,7 +120,12 @@ def insert_song(
             song_id = cursor.lastrowid
         if song_id is None:
             raise sqlite3.Error("Database did not return a song ID.")
-        logger.info("Inserted song ID %d ('%s' - '%s')", song_id, artist, title)
+        logger.info(
+            "Inserted song ID %d ('%s' - '%s')",
+            song_id,
+            artist,
+            title,
+        )
         return int(song_id)
     except sqlite3.Error as exc:
         logger.error("Failed to insert song '%s': %s", filename, exc)
@@ -193,6 +199,7 @@ def delete_song_by_id(db_path: Path, song_id: int) -> bool:
     finally:
         conn.close()
 
+
 def update_song_metadata(
     db_path: Path,
     song_id: int,
@@ -203,21 +210,21 @@ def update_song_metadata(
     Args:
         db_path: Path to the SQLite database file.
         song_id: Numeric song identifier.
-        updates: Mapping of column names to their new values. Only keys in
-            ``EDITABLE_FIELDS`` are permitted.
+        updates: Mapping of column names to their new values. Only keys
+            in ``EDITABLE_FIELDS`` are permitted.
 
     Returns:
         True if a matching song row was updated, False otherwise.
 
     Raises:
-        ValueError: If ``updates`` contains any non-editable column name.
+        ValueError: If ``updates`` contains any non-editable column
+            name.
         sqlite3.Error: If the update query fails.
     """
     invalid_fields = set(updates) - EDITABLE_FIELDS
     if invalid_fields:
-        raise ValueError(
-            f"Non-editable metadata fields: {', '.join(sorted(invalid_fields))}"
-        )
+        joined = ", ".join(sorted(invalid_fields))
+        raise ValueError(f"Non-editable metadata fields: {joined}")
 
     if not updates:
         return False

@@ -13,8 +13,8 @@ logger = get_logger(__name__)
 def init_storage(storage_dir: Path = DEFAULT_STORAGE_DIR) -> Path:
     """Initialize and validate the audio storage directory.
 
-    Creates the storage directory (and any missing parent directories) if it
-    does not already exist, then verifies that it is a writable directory.
+    Creates the storage directory (and any missing parent directories)
+    if it does not already exist, then verifies that it is writable.
 
     Args:
         storage_dir: Path to the target storage folder.
@@ -24,7 +24,8 @@ def init_storage(storage_dir: Path = DEFAULT_STORAGE_DIR) -> Path:
 
     Raises:
         NotADirectoryError: If the path exists and is not a directory.
-        PermissionError: If the directory cannot be created or is not writable.
+        PermissionError: If the directory cannot be created or is not
+            writable.
     """
     if storage_dir.exists() and not storage_dir.is_dir():
         logger.error("Storage path is not a directory: %s", storage_dir)
@@ -45,10 +46,11 @@ def init_storage(storage_dir: Path = DEFAULT_STORAGE_DIR) -> Path:
 
 
 def copy_audio_file(source_path: Path, storage_dir: Path) -> Path:
-    """Copy an audio file into the storage directory without overwriting.
+    """Copy an audio file into the storage folder without overwriting.
 
-    If a file with the same name already exists in ``storage_dir``, a numeric
-    suffix (e.g., ``track_1.mp3``) is appended to generate a unique filename.
+    If a file with the same name already exists in ``storage_dir``, a
+    numeric suffix (e.g., ``track_1.mp3``) is appended to generate a
+    unique filename.
 
     Args:
         source_path: Validated path to the source audio file.
@@ -81,11 +83,11 @@ def delete_audio_file(storage_dir: Path, filename: str) -> bool:
         filename: Name of the stored audio file to remove.
 
     Returns:
-        True if the file existed and was deleted, False if it was already
-        missing from disk.
+        True if the file existed and was deleted, or False if it was
+        already missing from disk.
 
     Raises:
-        OSError: If the file exists but cannot be deleted (e.g., locked).
+        OSError: If the file exists but cannot be deleted.
     """
     target_path = storage_dir / filename
 

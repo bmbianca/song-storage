@@ -1,4 +1,4 @@
-"""Core add and delete operations coordinating storage and the database."""
+"""Core add, delete, and edit operations across storage and database."""
 
 from pathlib import Path
 
@@ -12,8 +12,13 @@ from songstorage.database import (
     update_song_metadata,
 )
 from songstorage.logger import get_logger
-from songstorage.storage import copy_audio_file, delete_audio_file, init_storage
+from songstorage.storage import (
+    copy_audio_file,
+    delete_audio_file,
+    init_storage,
+)
 from songstorage.validators import ValidationError
+
 logger = get_logger(__name__)
 
 
@@ -26,10 +31,10 @@ def add_song(
     release_date: str | None = None,
     tags: str | None = None,
 ) -> SongRecord:
-    """Copy an audio file into storage and save its metadata in the database.
+    """Copy an audio file into storage and save its metadata in the DB.
 
-    Rolls back the copied file if the database insert fails, keeping storage
-    and database state consistent.
+    Rolls back the copied file if the database insert fails, keeping
+    storage and database state consistent.
 
     Args:
         storage_dir: Path to the audio storage folder.
@@ -41,7 +46,7 @@ def add_song(
         tags: Optional validated comma-separated tags.
 
     Returns:
-        A dictionary containing the newly created song record and its ID.
+        A dictionary containing the newly created song record and ID.
     """
     init_storage(storage_dir)
     init_db(db_path)
@@ -83,7 +88,7 @@ def delete_song(
     db_path: Path,
     song_id: int,
 ) -> SongRecord:
-    """Remove a song's audio file from storage and its record from the DB.
+    """Remove a song's audio file from storage and record from the DB.
 
     Args:
         storage_dir: Path to the audio storage folder.
@@ -94,7 +99,8 @@ def delete_song(
         The metadata dictionary of the deleted song.
 
     Raises:
-        SongNotFoundError: If no song with ``song_id`` exists in the database.
+        SongNotFoundError: If no song with ``song_id`` exists in the
+            database.
     """
     init_storage(storage_dir)
     init_db(db_path)
@@ -114,6 +120,7 @@ def delete_song(
     )
     return song
 
+
 def edit_song(
     db_path: Path,
     song_id: int,
@@ -131,7 +138,8 @@ def edit_song(
 
     Raises:
         ValidationError: If no fields were provided to update.
-        SongNotFoundError: If no song with ``song_id`` exists in the database.
+        SongNotFoundError: If no song with ``song_id`` exists in the
+            database.
     """
     if not updates:
         raise ValidationError("At least one metadata field must be specified.")

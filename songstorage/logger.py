@@ -1,7 +1,8 @@
 """Logging configuration for the SongStorage CLI application.
 
-Sets up a package-level logger that writes detailed operational logs to a file
-and surfaces errors cleanly to stderr without cluttering standard CLI output.
+Sets up a package-level logger that writes detailed operational logs to
+a file and surfaces errors cleanly to stderr without cluttering CLI
+output.
 """
 
 import logging
@@ -13,6 +14,14 @@ from songstorage.config import DEFAULT_LOG_PATH
 LOGGER_NAME = "songstorage"
 
 
+def close_logger() -> None:
+    """Close and detach all handlers from the application logger."""
+    logger = logging.getLogger(LOGGER_NAME)
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
+
+
 def setup_logger(
     log_path: Path = DEFAULT_LOG_PATH,
     file_level: int = logging.INFO,
@@ -20,9 +29,10 @@ def setup_logger(
 ) -> logging.Logger:
     """Configure and return the main application logger.
 
-    Creates a UTF-8 file handler for persistent logs and a stream handler
-    (stderr) for console error reporting. Existing handlers are closed and
-    removed before reconfiguring to prevent duplicate log entries.
+    Creates a UTF-8 file handler for persistent logs and a stream
+    handler (stderr) for console error reporting. Existing handlers are
+    closed and removed before reconfiguring to prevent duplicate
+    entries.
 
     Args:
         log_path: Path to the log file. Defaults to DEFAULT_LOG_PATH.
@@ -36,10 +46,7 @@ def setup_logger(
     logger.setLevel(logging.DEBUG)
     logger.propagate = False
 
-    for handler in logger.handlers[:]:
-        handler.close()
-        logger.removeHandler(handler)
-
+    close_logger()
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
     file_formatter = logging.Formatter(
@@ -65,7 +72,7 @@ def get_logger(name: str = LOGGER_NAME) -> logging.Logger:
     """Return a logger within the SongStorage logging hierarchy.
 
     Args:
-        name: Module or component name (typically passed as ``__name__``).
+        name: Module or component name (typically ``__name__``).
 
     Returns:
         A Logger instance that propagates records to the main logger.

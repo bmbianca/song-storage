@@ -1,17 +1,17 @@
-"""Custom uncompressed savelist archive builder and reader for SongStorage.
+"""Custom uncompressed savelist archive builder and reader.
 
 Binary archive layout (version 1):
     1. Magic header (8 bytes): ``b"SVLST01\\n"``
     2. Index length (4 bytes): unsigned big-endian 32-bit integer
-    3. Metadata index (UTF-8 JSON): archive metadata and per-song entries
-       including ``offset`` (relative to payload start) and ``size`` in bytes
+    3. Metadata index (UTF-8 JSON): archive metadata and song entries
+       with ``offset`` (from payload start) and ``size`` in bytes
     4. Payload: raw audio file bytes concatenated in index order
 """
 
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import struct
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from songstorage.config import DEFAULT_SAVELISTS_DIR, SAVELIST_EXTENSION
@@ -29,11 +29,11 @@ _CHUNK_SIZE = 65536  # 64 KiB
 
 
 def _resolve_output_path(output_target: str | Path) -> Path:
-    """Resolve a user-supplied archive name or path into a ``.savelist`` Path.
+    """Resolve an archive name or path into a ``.savelist`` Path.
 
     Bare names (without directory separators) are placed inside
-    ``DEFAULT_SAVELISTS_DIR``. The ``.savelist`` extension is appended if no
-    extension is present.
+    ``DEFAULT_SAVELISTS_DIR``. The ``.savelist`` extension is appended
+    if no extension is present.
 
     Args:
         output_target: Archive name or destination file path.
@@ -43,14 +43,18 @@ def _resolve_output_path(output_target: str | Path) -> Path:
 
     Raises:
         ValidationError: If the target name is blank.
-        IsADirectoryError: If the resolved path points to an existing folder.
+        IsADirectoryError: If the resolved path points to an existing
+            folder.
     """
     raw_text = str(output_target).strip()
     if not raw_text:
         raise ValidationError("Savelist output name/path cannot be empty.")
 
     target = Path(raw_text)
-    if target.parent == Path(".") and not raw_text.startswith((".", "/", "\\")):
+    is_bare_name = target.parent == Path(".") and not raw_text.startswith(
+        (".", "/", "\\")
+    )
+    if is_bare_name:
         target = DEFAULT_SAVELISTS_DIR / target
 
     if not target.suffix:
@@ -72,9 +76,9 @@ def create_savelist(
 ) -> tuple[Path, dict[str, Any]]:
     """Build a custom uncompressed savelist archive for matching songs.
 
-    Evaluates the provided search criteria against the database, verifies that
-    every matching audio file exists in ``storage_dir``, and writes a single
-    archive containing a JSON metadata index followed by raw audio payloads.
+    Evaluates the search criteria against the database, verifies that
+    every matching audio file exists in ``storage_dir``, and writes an
+    archive containing a JSON metadata index and raw audio payloads.
 
     Args:
         storage_dir: Path to the audio storage folder.
@@ -87,7 +91,8 @@ def create_savelist(
 
     Raises:
         ValidationError: If criteria are invalid or no songs match.
-        FileNotFoundError: If a matched song's audio file is missing on disk.
+        FileNotFoundError: If a matched song's audio file is missing on
+            disk.
         OSError: If writing the archive file fails.
     """
     init_storage(storage_dir)
@@ -160,7 +165,8 @@ def create_savelist(
 
                 if written != entry["size"]:
                     raise OSError(
-                        f"File size changed while archiving '{audio_path.name}'."
+                        "File size changed while archiving "
+                        f"'{audio_path.name}'."
                     )
     except OSError:
         if output_path.exists():
@@ -177,10 +183,10 @@ def create_savelist(
 
 
 def _read_index_from_stream(archive_file: Any) -> tuple[dict[str, Any], int]:
-    """Read and validate the header and JSON index from an open binary stream.
+    """Read and validate the header and JSON index from a binary stream.
 
     Args:
-        archive_file: Binary file object opened for reading at position 0.
+        archive_file: Binary file object opened for reading at byte 0.
 
     Returns:
         A tuple of ``(metadata_index, payload_start_offset)``.
@@ -224,7 +230,7 @@ def _read_index_from_stream(archive_file: Any) -> tuple[dict[str, Any], int]:
 
 
 def read_savelist_index(archive_path: Path) -> dict[str, Any]:
-    """Read and return the metadata index from an existing savelist archive.
+    """Read and return the metadata index from a savelist archive.
 
     Args:
         archive_path: Path to the ``.savelist`` archive file.
@@ -233,7 +239,8 @@ def read_savelist_index(archive_path: Path) -> dict[str, Any]:
         The parsed metadata index dictionary.
 
     Raises:
-        ValidationError: If the file does not exist or is not a valid archive.
+        ValidationError: If the file does not exist or is not a valid
+            archive.
     """
     if not archive_path.is_file():
         raise ValidationError(f"Savelist archive not found: {archive_path}")
@@ -253,7 +260,7 @@ def extract_savelist(
     archive_path: Path,
     output_dir: Path,
 ) -> tuple[Path, list[Path]]:
-    """Extract all songs and a copy of ``index.json`` from a savelist archive.
+    """Extract all songs and ``index.json`` from a savelist archive.
 
     Args:
         archive_path: Path to the ``.savelist`` archive file.
@@ -264,7 +271,8 @@ def extract_savelist(
 
     Raises:
         ValidationError: If the archive is missing or corrupted.
-        IsADirectoryError: If ``output_dir`` conflicts with an existing file.
+        NotADirectoryError: If ``output_dir`` conflicts with an existing
+            regular file.
     """
     if not archive_path.is_file():
         raise ValidationError(f"Savelist archive not found: {archive_path}")

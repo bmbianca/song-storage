@@ -1,8 +1,8 @@
 """Search criteria parsing and filtering engine for SongStorage."""
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
-import re
 
 from songstorage.database import SongRecord, get_all_songs, init_db
 from songstorage.logger import get_logger
@@ -25,6 +25,11 @@ _CONTAIN_PATTERN = re.compile(
 )
 _OPERATOR_PATTERN = re.compile(
     r"^([a-zA-Z_]+)\s*(!=|>=|<=|>|<|=)\s*(.+)$"
+)
+_INLINE_AND_SPLIT_PATTERN = re.compile(
+    r"\s+AND\s+"
+    r"|\s+[aA][nN][dD]\s+"
+    r"(?=[a-zA-Z_]+\s*(?:!=|>=|<=|>|<|=|[cC][oO][nN][tT][aA][iI][nN][sS]?\s))"
 )
 
 
@@ -73,8 +78,8 @@ def parse_rule(rule_text: str) -> SearchRule:
         A validated SearchRule instance.
 
     Raises:
-        ValidationError: If the rule syntax, field name, operator, or value
-            is invalid.
+        ValidationError: If the rule syntax, field name, operator, or
+            value is invalid.
     """
     cleaned = rule_text.strip()
     if not cleaned:
@@ -139,11 +144,13 @@ def parse_rule(rule_text: str) -> SearchRule:
 
 
 def parse_criteria(raw_criteria: list[str]) -> list[SearchRule]:
-    """Parse one or more CLI search arguments into a list of SearchRules.
+    """Parse one or more CLI search arguments into SearchRule objects.
 
-    Multiple arguments are combined with logical AND. Expressions containing
-    uppercase ``AND`` (e.g., ``"artist=Queen AND format=mp3"``) are also split
-    into individual rules.
+    Multiple arguments are combined with logical AND. Standalone ``AND``
+    tokens (case-insensitive) and inline ``AND`` conjunctions between
+    rules (e.g., ``"artist=Queen AND format=mp3"``) are split into
+    individual rules while preserving ``and`` inside song or artist
+    values.
 
     Args:
         raw_criteria: Raw criteria strings supplied via the CLI.
@@ -152,7 +159,8 @@ def parse_criteria(raw_criteria: list[str]) -> list[SearchRule]:
         A non-empty list of validated SearchRule objects.
 
     Raises:
-        ValidationError: If no criteria are provided or ``AND`` is misplaced.
+        ValidationError: If no criteria are provided or ``AND`` is
+            misplaced.
     """
     if not raw_criteria:
         raise ValidationError("At least one search criterion is required.")
@@ -165,7 +173,7 @@ def parse_criteria(raw_criteria: list[str]) -> list[SearchRule]:
         if not stripped:
             raise ValidationError("Search criterion cannot be empty.")
 
-        if stripped == "AND":
+        if stripped.upper() == "AND":
             if expect_rule:
                 raise ValidationError(
                     "Misplaced 'AND' operator in search criteria."
@@ -178,7 +186,7 @@ def parse_criteria(raw_criteria: list[str]) -> list[SearchRule]:
                 f"Misplaced 'AND' operator in '{stripped}'."
             )
 
-        parts = re.split(r"\s+AND\s+", stripped)
+        parts = _INLINE_AND_SPLIT_PATTERN.split(stripped)
         for part in parts:
             if not part.strip():
                 raise ValidationError(
@@ -242,7 +250,7 @@ def _compare_values(
     right: int | str,
     operator: str,
 ) -> bool:
-    """Compare two homogeneous values using a standard comparison operator.
+    """Compare two homogeneous values with a comparison operator.
 
     Args:
         left: Value from the song record.
@@ -271,7 +279,7 @@ def search_songs(
     db_path: Path,
     raw_criteria: list[str],
 ) -> list[SongRecord]:
-    """Search the database for songs matching all provided criteria (AND).
+    """Search the database for songs matching all criteria (AND).
 
     Args:
         db_path: Path to the SQLite database file.
